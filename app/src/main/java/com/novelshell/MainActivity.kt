@@ -160,25 +160,26 @@ class MainActivity : Activity() {
 
     /**
      * 唯一 UI 入口：系统栏显隐 + 内容 padding + 图标外观。
-     * 沉浸：用旧版 SYSTEM_UI_FLAG 隐藏状态栏/导航栏（部分 ROM 上 WindowInsetsController.hide 会露黑）。
-     * 非沉浸：恢复系统栏、padding = 系统栏高度。
+     * 状态栏（时间/图标）在所有页面都隐藏，保持干净；导航栏仅阅读沉浸时隐藏。
+     * 非沉浸：内容下移 barTop 避开刘海（刘海区显示纸色窗口背景）。
+     * 沉浸：padding 归零，内容铺满全屏。
      */
     @Suppress("DEPRECATION")
     private fun applyUi(immersive: Boolean) {
         this.immersive = immersive
         val decor = window.decorView
+        var flags = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_FULLSCREEN)
         if (immersive) {
-            decor.systemUiVisibility = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            flags = flags or (View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                     or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN
                     or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
             root.setPadding(0, 0, 0, 0)
         } else {
-            decor.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             root.setPadding(0, barTop, 0, barBottom)
         }
+        decor.systemUiVisibility = flags
         // 系统栏图标明暗跟随当前主题：浅色底深色图标，深色底浅色图标
         val controller = WindowCompat.getInsetsController(window, decor)
         controller.isAppearanceLightStatusBars = !darkTheme
