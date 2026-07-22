@@ -86,8 +86,22 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 val isReader = url?.contains(IMMERSIVE_PATH_HINT) == true
-                if (!isReader) {
-                    // 离开阅读页：重置默认纸色 + 深色图标（阅读页颜色由网页 setThemeColor 上报）
+                if (isReader) {
+                    // 主动从网页取当前阅读背景色，避免初始加载时状态栏露黑
+                    view.evaluateJavascript(
+                        "(function(){var s=getComputedStyle(document.body);return JSON.stringify({bg:s.backgroundColor,dark:document.body.dataset.dark==='1'});})()"
+                    ) { result ->
+                        val json = result?.trim()?.removeSurrounding("\"")
+                            ?.replace("\\\"", "\"") ?: return@evaluateJavascript
+                        try {
+                            val obj = org.json.JSONObject(json)
+                            val bg = obj.optString("bg")
+                            val dark = obj.optBoolean("dark")
+                            if (bg.isNotEmpty()) runOnUiThread { applyThemeColor(parseCssColor(bg), dark) }
+                        } catch (_: Exception) { }
+                    }
+                } else {
+                    // 离开阅读页：重置默认纸色 + 深色图标
                     applyThemeColor(PAPER_COLOR, dark = false)
                 }
                 // 阅读页进入沉浸，其余页面恢复系统栏
@@ -177,6 +191,19 @@ class MainActivity : Activity() {
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
     }
+
+    /** 把 CSS 颜色（#faf8f4 或 getComputedStyle 的 rgb(r, g, b)）解析为 Android Color */
+    private fun parseCssColor(css: String): Int = try {
+        if (css.startsWith("#")) {
+            Color.parseColor(css)
+        } else {
+            val m = Regex("""rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)""").find(css)
+            if (m != null) {
+                val (r, g, b) = m.destructured
+                Color.rgb(r.toInt(), g.toInt(), b.toInt())
+            } else PAPER_COLOR
+        }
+    } catch (_: Exception) { PAPER_COLOR }
 
     /** 网页侧桥：window.NativeShell.* */
     inner class NativeShellBridge {
