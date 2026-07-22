@@ -1,8 +1,0 @@
-R_DEF: Internal format may change without notice
-local
-color ic_launcher_background
-color paper
-drawable ic_book
-mipmap ic_launcher
-string app_name
-style Theme.NovelShell
