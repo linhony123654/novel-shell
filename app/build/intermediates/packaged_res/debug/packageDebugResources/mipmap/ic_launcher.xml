@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 24-25 兜底图标：纯色底 + 书形（anydpi-v26 以下生效） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#1F2A44"
+        android:pathData="M0,0 h48 v48 h-48 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,15 C20.5,12.5 15,12 10,13.5 L10,34.5 C15,33 20.5,33.5 24,36 C27.5,33.5 33,33 38,34.5 L38,13.5 C33,12 27.5,12.5 24,15 Z" />
+    <path
+        android:strokeColor="#1F2A44"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M24,16 L24,35.5" />
+    <path
+        android:strokeColor="#1F2A44"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:pathData="M14,19 L21,21 M14,24 L21,26 M14,29 L21,31 M27,21 L34,19 M27,26 L34,24 M27,31 L34,29" />
+</vector>

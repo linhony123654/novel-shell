@@ -1,0 +1,199 @@
+package com.novelshell
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Message
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+class MainActivity : Activity() {
+
+    companion object {
+        const val BASE_URL = "http://159.75.187.213:3100/"
+        const val IMMERSIVE_PATH_HINT = "read.html"
+        /** 与站点纸色一致，任何露底区域都不显黑 */
+        val PAPER_COLOR = Color.parseColor("#faf8f4")
+    }
+
+    /** 根容器：padding 作用在它上面（WebView 自身的 setPadding 不能可靠内缩网页内容） */
+    private lateinit var root: FrameLayout
+    private lateinit var webView: WebView
+
+    private var immersive = false
+    /** 网页上报的当前主题是否为深色（决定系统栏图标明暗） */
+    private var darkTheme = false
+    /** 系统栏可见时的尺寸快照；隐藏系统栏时部分 ROM 会分发 0 值 insets，只记录非零快照 */
+    private var barTop = 0
+    private var barBottom = 0
+
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // edge-to-edge：根布局全幅绘制到系统栏区域，沉浸时网页背景铺满全屏
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+
+        root = FrameLayout(this)
+        root.setBackgroundColor(PAPER_COLOR)
+        webView = WebView(this)
+        webView.setBackgroundColor(PAPER_COLOR)
+        root.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(root)
+
+        // 只负责记录系统栏尺寸，再按当前模式统一套用 UI
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            if (bars.top > 0 || bars.bottom > 0) {
+                barTop = bars.top
+                barBottom = bars.bottom
+            }
+            applyUi(immersive)
+            insets
+        }
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true // 书架/阅读设置依赖 localStorage
+            setSupportMultipleWindows(true) // 让 target=_blank 走 onCreateWindow，转回主 WebView
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                // 站内导航全部留在 WebView 内
+                view.loadUrl(request.url.toString())
+                return true
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                val isReader = url?.contains(IMMERSIVE_PATH_HINT) == true
+                if (!isReader) {
+                    // 离开阅读页：重置默认纸色 + 深色图标（阅读页颜色由网页 setThemeColor 上报）
+                    applyThemeColor(PAPER_COLOR, dark = false)
+                }
+                // 阅读页进入沉浸，其余页面恢复系统栏
+                applyUi(isReader)
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message
+            ): Boolean {
+                // target=_blank：截获新窗口请求的 URL，在主 WebView 内打开
+                val temp = WebView(view.context)
+                temp.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        view.loadUrl(request.url.toString())
+                        return true
+                    }
+                }
+                val transport = resultMsg.obj as WebView.WebViewTransport
+                transport.webView = temp
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
+
+        webView.addJavascriptInterface(NativeShellBridge(), "NativeShell")
+
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState)
+        } else {
+            webView.loadUrl(BASE_URL)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        webView.saveState(outState)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    /**
+     * 唯一 UI 入口：系统栏显隐 + 内容 padding + 图标外观。
+     * 沉浸：隐藏系统栏、padding 归零，网页铺满全屏（含原状态栏区域）。
+     * 非沉浸：显示系统栏、padding = 系统栏高度，内容完整落在状态栏与导航栏之间。
+     */
+    private fun applyUi(immersive: Boolean) {
+        this.immersive = immersive
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (immersive) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            root.setPadding(0, 0, 0, 0)
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            root.setPadding(0, barTop, 0, barBottom)
+        }
+        // 系统栏图标明暗跟随当前主题：浅色底深色图标，深色底浅色图标
+        controller.isAppearanceLightStatusBars = !darkTheme
+        controller.isAppearanceLightNavigationBars = !darkTheme
+    }
+
+    /**
+     * 双保险：把系统栏、窗口、根布局、WebView 背景全部染成网页当前阅读背景色。
+     * 即使某些 ROM 上隐藏系统栏不生效，状态栏区域显示的也是阅读背景色。
+     */
+    private fun applyThemeColor(color: Int, dark: Boolean) {
+        darkTheme = dark
+        window.statusBarColor = color
+        window.navigationBarColor = color
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(color))
+        if (::root.isInitialized) root.setBackgroundColor(color)
+        if (::webView.isInitialized) webView.setBackgroundColor(color)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+    }
+
+    /** 网页侧桥：window.NativeShell.* */
+    inner class NativeShellBridge {
+        @JavascriptInterface
+        fun enterImmersive() = runOnUiThread { applyUi(true) }
+
+        @JavascriptInterface
+        fun exitImmersive() = runOnUiThread { applyUi(false) }
+
+        /** 网页上报当前阅读背景色与明暗（如 #faf8f4 米纸 / #e9f0e1 青纸 / #161513 夜纸） */
+        @JavascriptInterface
+        fun setThemeColor(color: String, dark: Boolean) = runOnUiThread {
+            try {
+                applyThemeColor(Color.parseColor(color), dark)
+            } catch (e: IllegalArgumentException) {
+                // 非法颜色值忽略
+            }
+        }
+    }
+}
