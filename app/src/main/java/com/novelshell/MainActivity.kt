@@ -5,6 +5,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Message
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -45,6 +46,9 @@ class MainActivity : Activity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
+        // 刘海屏：允许内容绘制到挖孔/刘海区域，避免隐藏状态栏时该区域露黑
+        window.attributes.layoutInDisplayCutoutMode =
+            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 
         root = FrameLayout(this)
         root.setBackgroundColor(PAPER_COLOR)
@@ -87,7 +91,8 @@ class MainActivity : Activity() {
                 super.onPageFinished(view, url)
                 val isReader = url?.contains(IMMERSIVE_PATH_HINT) == true
                 if (isReader) {
-                    // 主动从网页取当前阅读背景色，避免初始加载时状态栏露黑
+                    // 兜底纸色，再异步取网页真实主题色精确同步
+                    applyThemeColor(PAPER_COLOR, dark = false)
                     view.evaluateJavascript(
                         "(function(){var s=getComputedStyle(document.body);return JSON.stringify({bg:s.backgroundColor,dark:document.body.dataset.dark==='1'});})()"
                     ) { result ->
@@ -101,11 +106,10 @@ class MainActivity : Activity() {
                         } catch (_: Exception) { }
                     }
                 } else {
-                    // 离开阅读页：重置默认纸色 + 深色图标
                     applyThemeColor(PAPER_COLOR, dark = false)
                 }
-                // 阅读页进入沉浸，其余页面恢复系统栏
-                applyUi(isReader)
+                // 不主动切换沉浸，由网页控件显隐时通过 Bridge 控制
+                applyUi(false)
             }
         }
 
@@ -156,22 +160,27 @@ class MainActivity : Activity() {
 
     /**
      * 唯一 UI 入口：系统栏显隐 + 内容 padding + 图标外观。
-     * 沉浸：隐藏系统栏、padding 归零，网页铺满全屏（含原状态栏区域）。
-     * 非沉浸：显示系统栏、padding = 系统栏高度，内容完整落在状态栏与导航栏之间。
+     * 沉浸：用旧版 SYSTEM_UI_FLAG 隐藏状态栏/导航栏（部分 ROM 上 WindowInsetsController.hide 会露黑）。
+     * 非沉浸：恢复系统栏、padding = 系统栏高度。
      */
+    @Suppress("DEPRECATION")
     private fun applyUi(immersive: Boolean) {
         this.immersive = immersive
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val decor = window.decorView
         if (immersive) {
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+            decor.systemUiVisibility = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
             root.setPadding(0, 0, 0, 0)
         } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
+            decor.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             root.setPadding(0, barTop, 0, barBottom)
         }
         // 系统栏图标明暗跟随当前主题：浅色底深色图标，深色底浅色图标
+        val controller = WindowCompat.getInsetsController(window, decor)
         controller.isAppearanceLightStatusBars = !darkTheme
         controller.isAppearanceLightNavigationBars = !darkTheme
     }
